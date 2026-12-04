@@ -1,0 +1,50 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam nodesep 30
+skinparam ranksep 40
+title 状态图（二）：预约生命周期状态机（REQ-007/008/009/010）
+
+state "待确认 PENDING" as pending
+state "已确认 CONFIRMED" as confirmed
+state "已取消 CANCELLED" as cancelled
+state "超时失效 EXPIRED" as expired
+state "被他人确认失效 INVALIDATED" as invalidated
+state "已完成 COMPLETED" as completed
+
+[*] --> pending : 买家发起预约\n(商品在售/非本人商品/无重复有效预约\n/未被取消限制/版本校验通过)
+
+pending --> confirmed : 卖家确认该买家\n(并发确认仅一人成功)
+pending --> cancelled : 买家自由取消\n(计入滚动24h取消次数)
+pending --> expired : 72h卖家未确认\n(定时任务自动失效;24h时先提醒)
+pending --> invalidated : 其他买家被卖家确认\n(立即失效+通知,无缓冲期)
+
+confirmed --> completed : 交易双方确认完成\n(卖家确认交付+买家确认收货)
+confirmed --> cancelled : 买家取消(必须填写原因)\n或卖家取消(记入日志,可触发处罚)
+
+completed --> [*]
+cancelled --> [*]
+expired --> [*]
+invalidated --> [*]
+
+note right of cancelled
+  恶意取消限制(买家级,非预约状态)：
+  滚动24h内主动取消达3次,
+  从第3次起暂停预约24h,
+  不同卖家商品合并累计；
+  重复取消同一预约不重复计数。
+end note
+
+note right of confirmed
+  确认后生成唯一交易记录(Trade)；
+  取消原因不预审,保存供管理员查看；
+  卖家7天内多次取消已确认交易,
+  管理员可警告或限制其发布权限。
+end note
+
+note bottom of expired
+  定时任务幂等：仅处理仍为PENDING的记录,
+  已确认/已取消/已失效的不再处理,
+  重复运行不重复通知。
+end note
+@enduml

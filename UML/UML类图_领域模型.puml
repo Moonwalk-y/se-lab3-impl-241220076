@@ -1,0 +1,207 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam classAttributeIconSize 0
+skinparam nodesep 35
+skinparam ranksep 45
+hide circle
+title 类图（一）：领域模型 —— 二手交易系统
+
+package "领域实体" {
+  class User {
+    +id: Long
+    +username: String
+    +passwordHash: String {带盐单向哈希}
+    +salt: String
+    +role: Role
+    +banUntil: DateTime {封禁截止(永久为null标记)}
+    +banPermanent: bool
+    +publishRestricted: bool
+    +reserveBlockedUntil: DateTime {恶意取消限制}
+    +loginFailCount: int
+    +lockUntil: DateTime {连续输错5次锁定15分钟}
+    --
+    +isBanned(): bool
+    +canPublish(): bool
+    +canReserve(): bool
+  }
+
+  class Category {
+    +id: Long
+    +name: String
+    +parentId: Long
+    +enabled: bool
+    +sortOrder: int
+  }
+
+  class Product {
+    +id: Long
+    +sellerId: Long
+    +categoryId: Long
+    +title: String
+    +description: String
+    +price: Decimal
+    +images: List<String>
+    +status: ProductStatus
+    +version: int {乐观锁,防旧页面/并发}
+    +viewCount: int
+    +createdAt: DateTime
+    +updatedAt: DateTime
+    --
+    +isVisibleToBuyer(): bool
+  }
+
+  class Reservation {
+    +id: Long
+    +productId: Long
+    +buyerId: Long
+    +priceAtReservation: Decimal {预约时价格快照}
+    +status: ReservationStatus
+    +cancelReason: String {确认后取消必填}
+    +cancelBy: CancelBy
+    +createdAt: DateTime
+    +confirmedAt: DateTime
+    +cancelledAt: DateTime
+    --
+    +isActive(): bool
+  }
+
+  class Trade {
+    +id: Long
+    +reservationId: Long {唯一,1条确认预约->1笔交易}
+    +productId: Long
+    +buyerId: Long
+    +sellerId: Long
+    +deliveryTime: DateTime
+    +deliveryPlace: String
+    +sellerConfirmedAt: DateTime
+    +buyerConfirmedAt: DateTime
+    +status: TradeStatus
+  }
+
+  class Evidence {
+    +id: Long
+    +tradeId: Long
+    +uploaderId: Long
+    +fileUrl: String
+    +description: String
+    +uploadedAt: DateTime
+  }
+
+  class Report {
+    +id: Long
+    +reporterId: Long
+    +targetType: TargetType {PRODUCT/USER/TRADE(纠纷)}
+    +targetId: Long
+    +reason: String
+    +status: ReportStatus {待处理/调查/已处理/驳回}
+    +handlerId: Long
+    +result: String
+  }
+
+  class Penalty {
+    +id: Long
+    +userId: Long
+    +type: PenaltyType
+    +reason: String
+    +evidenceRef: String
+    +operatorId: Long
+    +startAt: DateTime
+    +endAt: DateTime {永久封禁为null}
+  }
+
+  class Notification {
+    +id: Long
+    +userId: Long
+    +type: String
+    +content: String
+    +relatedType: String
+    +relatedId: Long
+    +read: bool
+    +createdAt: DateTime
+  }
+
+  class AuditLog {
+    +id: Long
+    +operatorId: Long {系统自动操作为0}
+    +operatorType: OperatorType {USER/SYSTEM}
+    +action: String
+    +targetType: String
+    +targetId: Long
+    +result: OpResult {SUCCESS/FAILURE}
+    +detail: String {原因/证据/失败信息}
+    +createdAt: DateTime
+  }
+}
+
+package "核心状态枚举" {
+  enum Role {
+    BUYER 买家
+    SELLER 卖家
+    ADMIN 管理员
+  }
+  enum ProductStatus {
+    DRAFT 草稿
+    PENDING_REVIEW 待审核
+    REJECTED 审核驳回
+    APPROVED 待发布
+    ON_SALE 在售
+    RESERVED 已预约
+    OFF_SHELF 已下架
+    BANNED 违规下架
+    SOLD 已成交
+  }
+  enum ReservationStatus {
+    PENDING 待确认
+    CONFIRMED 已确认
+    CANCELLED 已取消
+    EXPIRED 超时失效
+    INVALIDATED 被他人确认失效
+    COMPLETED 已完成
+  }
+  enum TradeStatus {
+    PENDING_DELIVERY 待交付
+    PENDING_RECEIPT 待收货确认
+    COMPLETED 已完成
+    DISPUTED 纠纷中
+    ADMIN_REVIEW 管理员处理中
+  }
+  enum PenaltyType {
+    WARNING 警告
+    BAN_7D 封禁7天
+    BAN_30D 封禁30天
+    BAN_PERMANENT 永久封禁
+    PUBLISH_RESTRICT 限制发布
+  }
+}
+
+User "1" --> "0..*" Product : 发布
+Category "1" --> "0..*" Product : 分类归属
+User "1" --> "0..*" Reservation : 发起(买家)
+Product "1" --> "0..*" Reservation : 被预约
+Reservation "1" --> "0..1" Trade : 确认预约生成
+Trade "1" --> "0..*" Evidence : 双方上传
+User "1" --> "0..*" Report : 举报/纠纷申请
+User "1" --> "0..*" Penalty : 受到
+Report "0..*" --> "0..1" Penalty : 处理导致
+User "1" --> "0..*" Notification : 接收
+AuditLog ..> User : 记录操作者
+
+note bottom of Reservation
+  唯一约束：同一买家对同一商品
+  只能存在一条有效预约(PENDING/CONFIRMED)；
+  同一商品可有多条待确认预约，
+  卖家确认后仅保留一条CONFIRMED。
+end note
+
+note bottom of Trade
+  纠纷复用 Report(targetType=TRADE)，
+  证据不强制上传；线下付款，
+  系统只做双方确认与记录。
+end note
+
+note bottom of Product
+  买家仅可见 ON_SALE / RESERVED / SOLD；
+  version 用于旧页面请求校验(REQ-007/019)。
+end note
+@enduml

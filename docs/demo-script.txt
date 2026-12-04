@@ -1,0 +1,76 @@
+# 实验三 CLI 端到端演示脚本
+# 用法: se_cli.exe --db demo.db --quiet < docs/demo-script.txt
+# 流程一：教材交易全流程（注册→发布→审核→上架→搜索→预约→确认→交付→收货→统计）
+login admin admin123
+whoami
+categories
+logout
+register seller1 pass123 seller
+login seller1 pass123
+draft "高等数学教材第七版" 35.00 2 "九成新，无笔记划痕" img/math1.jpg
+submit 1
+logout
+login admin admin123
+review-list
+review 1 pass
+logout
+login seller1 pass123
+publish 1
+my-products
+logout
+register buyer1 pass123 buyer
+login buyer1 pass123
+search 教材
+product 1
+reserve 1
+my-reservations
+notifications unread
+logout
+login seller1 pass123
+seller-reservations
+confirm 1
+logout
+login buyer1 pass123
+my-trades
+logout
+login seller1 pass123
+deliver 1 "校园东门"
+logout
+login buyer1 pass123
+receipt 1
+my-trades
+logout
+login seller1 pass123
+stats
+logout
+# 流程二：键盘交易纠纷分支（纠纷→证据→管理员裁决完成）
+login seller1 pass123
+draft "机械键盘" 150.00 1 "樱桃红轴，箱说全"
+submit 2
+logout
+login admin admin123
+review 2 pass
+logout
+login seller1 pass123
+publish 2
+logout
+login buyer1 pass123
+reserve 2
+logout
+login seller1 pass123
+confirm 2
+deliver 2 "校园南门"
+logout
+login buyer1 pass123
+dispute 2 "实物与描述不符"
+evidence 2 evidence/photo1.jpg "实物照片"
+logout
+login admin admin123
+reports pending
+resolve-dispute 1 complete "核实双方已线下交付，裁定交易完成"
+all-trades
+stats
+logs --limit 8
+users
+scheduler
+quit

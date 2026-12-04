@@ -1,0 +1,62 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam nodesep 30
+skinparam ranksep 40
+title 状态图（一）：商品生命周期状态机（REQ-003/004/005）
+
+state "草稿 DRAFT" as draft
+state "待审核 PENDING_REVIEW" as pending
+state "审核驳回 REJECTED" as rejected
+state "待发布 APPROVED" as approved
+state "在售 ON_SALE" as onsale
+state "已预约 RESERVED" as reserved
+state "已下架 OFF_SHELF" as offshelf
+state "违规下架 BANNED" as banned
+state "已成交 SOLD" as sold
+
+[*] --> draft : 卖家创建商品
+
+draft --> pending : 提交审核\n(信息完整性校验通过)
+pending --> draft : 卖家撤回审核
+pending --> rejected : 管理员驳回\n(附原因,通知卖家)
+pending --> approved : 管理员审核通过
+rejected --> pending : 修改后重新提交
+
+approved --> onsale : 卖家手动发布
+approved --> pending : 修改关键信息\n(价格/描述/图片)
+
+onsale --> pending : 修改关键信息\n(重新审核,期间暂时下架*)
+onsale --> reserved : 卖家确认一名买家\n(其余预约立即失效)
+onsale --> offshelf : 卖家主动下架
+
+reserved --> onsale : 已确认预约被取消*\n(商品重新可售)
+reserved --> sold : 卖家确认交付+\n买家确认收货
+reserved --> offshelf : 卖家下架\n(通知买家并取消预约)
+
+offshelf --> approved : 重新上架*\n(未改关键信息则免审核)
+offshelf --> pending : 修改关键信息后重新提交
+
+pending --> banned : 管理员违规下架
+approved --> banned : 管理员违规下架
+onsale --> banned : 管理员违规下架\n(取消预约并通知买家)
+reserved --> banned : 管理员违规下架\n(取消预约并通知买家)
+
+sold --> [*] : 终态:仅可查看历史\n不可修改/重新上架
+banned --> [*] : 终态:违规商品\n(处理结果记入审计日志)
+
+note right of pending
+  审核内容：信息完整性、违禁品、
+  虚假宣传、明显违规；
+  不实际鉴定商品真伪。
+end note
+
+note bottom of offshelf
+  * 号过渡为实验一遗留"待确认"项的
+  设计假设，已在报告3.4节说明：
+  1) 在售商品重新审核期间暂时下架；
+  2) 已确认预约取消后商品回到在售；
+  3) 主动下架商品可免审核重新上架
+     (关键信息未变时)。
+end note
+@enduml

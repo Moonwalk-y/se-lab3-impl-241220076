@@ -1,0 +1,132 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam componentStyle rectangle
+skinparam nodesep 30
+skinparam ranksep 45
+title 组件图：系统整体架构（C++17 分层模块化单体 · 实验三实现修订版）
+
+package "表现层 CLI命令行" {
+  [买家命令\nsearch/reserve/receipt/dispute] as buyerUI
+  [卖家命令\ndraft/submit/publish/confirm/deliver] as sellerUI
+  [管理员命令\nreview/punish/resolve-dispute/logs] as adminUI
+  [会话状态 Session\n当前登录用户] as session
+}
+
+package "应用服务层（se::services）" {
+  [AuthService\n注册/登录/锁定] as auth
+  [ProductService\n草稿/审核/发布/修改] as prod
+  [SearchService\n组合查询/可见性] as search
+  [ReservationService\n预约/确认/取消/超时] as resv
+  [TradeService\n交付/收货/纠纷/证据] as trade
+  [ModerationService\n举报/处罚/分类] as mod
+  [StatisticsService\n平台/卖家统计] as stat
+  [NotificationService\n站内通知] as notif
+  [AuditLogService\n操作留痕] as audit
+}
+
+package "领域层（se::domain）" {
+  [ProductStateMachine\n12事件迁移表] as psm
+  [ReservationStateMachine\n5事件迁移表] as rsm
+  [实体与枚举\nUser/Product/Reservation/Trade...] as ent
+}
+
+package "基础设施层（se::core）" {
+  [Database/Stmt/Transaction\nSQLite封装+RAII事务] as dbc
+  [Clock\nSystemClock/FakeClock可注入] as clk
+  [SHA-256\n加盐迭代密码哈希] as sha
+  [Status/Result<T>\n统一错误模型] as res
+}
+
+package "数据访问层（se::repo）" {
+  [仓储接口 + SQLite实现\n10个Sqlite*Repository] as repo
+}
+
+package "组合根（se::app）" {
+  [AppContext\n依赖装配/建表/种子数据] as ctx
+}
+
+database "SQLite 3.46.1\n单文件数据库(amalgamation内嵌)" as db
+folder "文件存储\n图片/证据按路径引用" as fs
+[Scheduler\nRunAll幂等扫描] as sched
+
+buyerUI --> session
+sellerUI --> session
+adminUI --> session
+session --> auth : 注册/登录
+session --> prod : 商品操作
+session --> search : 组合查询
+session --> resv : 预约操作
+session --> trade : 交付/收货/纠纷
+session --> mod : 举报/处罚/分类
+session --> stat : 统计查询
+session --> audit : 日志查询(管理员)
+session --> sched : scheduler命令手动触发
+
+prod --> psm
+resv --> rsm
+resv --> psm : 确认/取消联动商品状态
+trade --> psm : 双方确认->已成交
+
+resv --> prod : 改价/下架级联取消预约
+mod --> prod : 违规下架
+
+resv --> notif : 预约失效/超时提醒
+trade --> notif : 收货提醒/移交
+prod --> notif : 审核结果/下架通知
+
+prod --> audit
+resv --> audit
+trade --> audit
+mod --> audit : 关键操作留痕
+auth --> audit : 登录/锁定
+
+sched --> resv : 24h提醒/72h失效
+sched --> trade : 48h提醒/7天转管理员
+sched --> mod : 封禁/限制到期恢复
+
+auth --> repo
+prod --> repo
+search --> repo
+resv --> repo
+trade --> repo
+mod --> repo
+stat --> repo
+audit --> repo
+notif --> repo
+repo --> dbc
+dbc --> db
+auth --> sha
+auth --> clk
+resv --> clk
+trade --> clk
+mod --> clk
+
+prod --> fs : 商品图片路径
+trade --> fs : 证据文件路径
+
+ctx --> repo : 装配
+ctx --> auth : 装配
+ctx --> sched : 装配
+
+note bottom of session
+  所有权限校验在服务层完成
+  (RequireAdminRole/LoadOwned)，
+  CLI隐藏命令不构成安全边界(REQ-018)。
+  与实验二差异：Web前端+REST API
+  改为CLI直调服务层（进程内调用）。
+end note
+
+note bottom of sched
+  定时任务幂等：先检查当前状态再处理，
+  重复运行不重复通知(REQ-010/011)。
+  原型由CLI命令手动触发，无后台线程。
+end note
+
+note bottom of dbc
+  并发一致性(REQ-019)：FULLMUTEX单连接
+  + BEGIN IMMEDIATE + 守卫更新
+  (WHERE status=? AND version=?)
+  + 部分唯一索引uq_resv_active兜底。
+end note
+@enduml

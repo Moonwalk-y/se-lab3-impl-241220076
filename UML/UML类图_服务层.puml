@@ -1,0 +1,146 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam classAttributeIconSize 0
+skinparam nodesep 30
+skinparam ranksep 45
+hide circle
+title 类图（二）：应用服务层与数据访问 —— 二手交易系统
+
+package "核心业务模块" {
+  class ProductService {
+    +saveDraft(sellerId, form)
+    +submitForReview(productId)
+    +withdrawReview(productId)
+    +review(productId, pass, reason) {管理员}
+    +publish(productId) {卖家手动发布}
+    +update(productId, form) {关键信息变更->重新审核}
+    +offShelf(productId) {通知买家并取消预约}
+    +banProduct(productId, reason) {违规下架}
+    +checkVersion(productId, version) {旧页面校验}
+  }
+  class SearchService {
+    +search(criteria, user) {关键词/分类/价格/状态}
+    -filterVisibleStatus(user) {买家仅在售/已预约/已成交}
+  }
+  class ReservationService {
+    +create(buyerId, productId, expectVersion)
+    +cancel(reservationId, reason)
+    +confirmBySeller(sellerId, reservationId)
+    +expireTimeoutReservations() {72h自动失效}
+    +remindUnconfirmed() {24h提醒}
+    -countRecentCancels(buyerId) {滚动24h窗口}
+    -checkCancelLimit(buyerId) {3次->暂停24h}
+  }
+  class TradeService {
+    +confirmDelivery(tradeId, time, place)
+    +confirmReceipt(tradeId)
+    +raiseDispute(tradeId, reason)
+    +uploadEvidence(tradeId, file)
+    +remindUnreceived() {48h提醒}
+    +handoverToAdmin() {7天未确认转管理员}
+  }
+}
+
+package "支撑模块" {
+  class AuthService {
+    +register(username, pwd, role)
+    +login(username, pwd) {5次失败锁15分钟}
+    +logout()
+    +checkPermission(user, action) {服务端强制校验}
+  }
+  class ModerationService {
+    +handleReport(reportId, result)
+    +punish(userId, type, reason, evidence)
+    +restoreIfExpired() {封禁/限制到期恢复}
+    +manageCategory(action, category)
+  }
+  class StatisticsService {
+    +adminStats(timeRange, dimension)
+    +sellerStats(sellerId, timeRange) {仅本人数据}
+  }
+  class NotificationService {
+    +send(userId, type, content)
+    +markRead(notificationId)
+  }
+  class AuditLogService {
+    +log(operator, action, target, result, detail)
+    +query(criteria) {仅管理员}
+  }
+  class Scheduler {
+    +scanReservationTimeout() {24h提醒/72h失效}
+    +scanReceiptTimeout() {48h提醒/7天转管理员}
+    +scanPenaltyExpiry() {到期恢复}
+  }
+}
+
+package "领域状态机" {
+  class ProductStateMachine {
+    +transition(product, event): ProductStatus
+    -allowedTransitions: Map
+  }
+  class ReservationStateMachine {
+    +transition(reservation, event)
+  }
+}
+
+package "数据访问层(接口)" {
+  interface UserRepository {
+    +findByUsername()
+    +save()
+  }
+  interface ProductRepository {
+    +findByIdForUpdate() {行锁/乐观锁}
+    +findByCriteria()
+    +save()
+  }
+  interface ReservationRepository {
+    +findActiveByBuyerAndProduct() {唯一约束}
+    +findPendingOlderThan(hours)
+    +countCancelsSince(buyerId, time)
+    +save()
+  }
+  interface TradeRepository {
+    +findByReservationId()
+    +findUnreceivedOlderThan(hours)
+    +save()
+  }
+  interface AuditLogRepository {
+    +append()
+    +query()
+  }
+}
+
+ProductService --> ProductStateMachine : 所有状态变更\n必须经状态机
+ReservationService --> ReservationStateMachine
+ReservationService --> ProductService : 确认/失效时\n联动商品状态
+TradeService --> ProductService : 成交->SOLD
+TradeService --> ReservationService : 完成->COMPLETED
+ModerationService --> ProductService : 违规下架
+Scheduler --> ReservationService : 定时驱动
+Scheduler --> TradeService : 定时驱动
+Scheduler --> ModerationService : 到期恢复
+ReservationService --> NotificationService : 失效/超时通知
+TradeService --> NotificationService : 收货提醒
+ProductService --> NotificationService : 审核/下架通知
+
+AuthService ..> UserRepository
+ProductService ..> ProductRepository
+SearchService ..> ProductRepository
+ReservationService ..> ReservationRepository
+TradeService ..> TradeRepository
+AuditLogService ..> AuditLogRepository
+
+note bottom of AuditLogService
+  横切关注点：所有服务的关键操作
+  (含失败与系统自动操作)统一写入审计日志，
+  图中省略各服务到它的虚线依赖。
+end note
+
+note bottom of ReservationService
+  并发一致性(REQ-019)：
+  1) 唯一约束防重复有效预约；
+  2) 确认用乐观锁/行锁，仅一人成功；
+  3) 请求幂等键防重放。
+end note
+@enduml

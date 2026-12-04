@@ -1,0 +1,46 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam nodesep 25
+skinparam ranksep 35
+title 活动图：商品发布与审核流程（泳道：卖家/系统/管理员）
+
+|卖家|
+start
+:填写商品信息\n(标题/分类/价格/描述/图片);
+:保存草稿\n(仅卖家与管理员可见,可反复编辑);
+repeat
+  :提交审核;
+  |系统|
+  :校验信息完整性与发布权限;
+  if (信息完整且未被限制发布?) then (否)
+    :拒绝提交\n提示缺失项/限制原因;
+  else (是)
+    :商品状态 = 待审核\n写入审计日志;
+    |管理员|
+    :审核商品\n(完整性/违禁品/虚假宣传/明显违规);
+    if (审核通过?) then (通过)
+      |系统|
+      :商品状态 = 待发布\n通知卖家;
+      |卖家|
+      :手动发布商品;
+      |系统|
+      :商品状态 = 在售\n对买家可见;
+      stop
+    else (驳回)
+      |系统|
+      :商品状态 = 审核驳回\n保存驳回原因,通知卖家;
+    endif
+  endif
+  |卖家|
+  :修改商品;
+repeat while (重新提交审核?) is (是) not (放弃)
+:保留为草稿;
+stop
+
+floating note
+  审核不鉴定商品真伪；
+  虚假商品由用户举报后调查处理。
+  驳回/校验失败后修改重提形成循环。
+end note
+@enduml

@@ -1,0 +1,46 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam nodesep 25
+skinparam ranksep 35
+title 时序图：从预约到成交的主流程（REQ-007/009/011/019）
+
+actor "买家" as buyer
+participant "预约管理模块" as resv
+participant "商品管理模块" as prod
+participant "通知模块" as notif
+actor "卖家" as seller
+participant "交易管理模块" as trade
+
+== 发起预约 ==
+buyer -> resv : 发起预约(productId, 期望version)
+resv -> prod : 校验商品状态与version
+alt 旧页面:价格已变化/已下架/已被确认
+  prod --> resv : 校验失败(返回当前状态/新价格)
+  resv --> buyer : 拒绝请求,提示具体原因并刷新
+else 校验通过
+  resv -> resv : 检查重复预约/取消限制\n(唯一约束+幂等键)
+  resv --> buyer : 预约成功(待确认)\n商品仍为在售
+end
+
+== 卖家确认(多人预约竞争) ==
+seller -> resv : 确认某买家的预约
+resv -> prod : 商品状态->已预约\n(乐观锁,并发确认仅一人成功)
+resv -> resv : 其余待确认预约->失效\n保留历史记录
+resv -> notif : 通知被确认买家+失效买家
+notif --> buyer : 预约结果通知
+
+== 线下付款交付(系统不处理支付) ==
+seller -> trade : 确认已交付(时间,地点)
+trade -> notif : 提醒买家确认收货
+note over trade : 48h未确认->提醒;\n7天未确认->转管理员,不自动完成
+
+== 买家确认收货 ==
+buyer -> trade : 确认收到商品
+trade -> resv : 预约状态->已完成
+trade -> prod : 商品状态->已成交(终态)
+trade --> buyer : 交易完成
+trade --> seller : 交易完成
+note over buyer, seller : 完成后可申请纠纷处理(Report),\n双方可上传证据,管理员介入
+
+@enduml

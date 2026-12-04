@@ -1,0 +1,96 @@
+@startuml
+skinparam defaultFontName "Microsoft YaHei"
+skinparam dpi 144
+skinparam nodesep 25
+skinparam ranksep 40
+left to right direction
+title 用例图：二手交易系统
+
+actor "买家" as buyer
+actor "卖家" as seller
+actor "管理员" as admin
+actor "定时任务\n(系统时钟)" as timer
+
+rectangle "二手交易系统" {
+  usecase "注册/登录" as UC_auth
+  usecase "身份与权限校验" as UC_perm
+
+  usecase "多条件查询商品" as UC_search
+  usecase "查看商品详情" as UC_detail
+  usecase "发起预约" as UC_reserve
+  usecase "取消预约" as UC_cancel
+  usecase "确认收货" as UC_receipt
+  usecase "申请纠纷处理" as UC_dispute
+  usecase "上传证据" as UC_evidence
+  usecase "举报商品/用户" as UC_report
+
+  usecase "保存商品草稿" as UC_draft
+  usecase "提交/撤回审核" as UC_submit
+  usecase "发布商品" as UC_publish
+  usecase "修改/下架商品" as UC_edit
+  usecase "确认预约(选一名买家)" as UC_confirm
+  usecase "确认交付" as UC_delivery
+  usecase "查看本人经营数据" as UC_sellerstat
+
+  usecase "审核商品" as UC_review
+  usecase "处理举报与纠纷" as UC_handle
+  usecase "处罚用户\n(警告/封禁/限制发布)" as UC_punish
+  usecase "管理商品分类" as UC_category
+  usecase "查看交易记录" as UC_trades
+  usecase "查询操作日志" as UC_logs
+  usecase "查看平台统计" as UC_adminstat
+
+  usecase "预约超时提醒与失效\n(24h/72h)" as UC_timeout1
+  usecase "收货超时提醒与转管理员\n(48h/7天)" as UC_timeout2
+  usecase "封禁/限制到期恢复" as UC_restore
+}
+
+buyer --> UC_auth
+buyer --> UC_search
+buyer --> UC_detail
+buyer --> UC_reserve
+buyer --> UC_cancel
+buyer --> UC_receipt
+buyer --> UC_dispute
+buyer --> UC_evidence
+buyer --> UC_report
+
+seller --> UC_auth
+seller --> UC_draft
+seller --> UC_submit
+seller --> UC_publish
+seller --> UC_edit
+seller --> UC_confirm
+seller --> UC_delivery
+seller --> UC_sellerstat
+seller --> UC_report
+
+admin --> UC_auth
+admin --> UC_review
+admin --> UC_handle
+admin --> UC_punish
+admin --> UC_category
+admin --> UC_trades
+admin --> UC_logs
+admin --> UC_adminstat
+
+timer --> UC_timeout1
+timer --> UC_timeout2
+timer --> UC_restore
+
+UC_reserve ..> UC_perm : <<include>>
+UC_confirm ..> UC_perm : <<include>>
+UC_review ..> UC_perm : <<include>>
+UC_punish ..> UC_perm : <<include>>
+UC_logs ..> UC_perm : <<include>>
+
+UC_reserve ..> UC_cancel : <<extend>>\n恶意取消限制检查
+UC_dispute ..> UC_evidence : <<extend>>\n证据可选
+UC_edit ..> UC_submit : <<extend>>\n关键信息变更需重新审核
+UC_handle ..> UC_punish : <<extend>>\n查实违规后处罚
+
+note bottom of UC_reserve
+  旧页面请求校验：价格变化/已下架/
+  已被确认时拒绝并提示刷新(REQ-007)
+end note
+@enduml
